@@ -52,6 +52,11 @@ def review_keyboard_without_show_hide(data, user_id):
             for button in row
         )
     ]
+    # Telegram's native CopyTextButton copies the password to the clipboard.
+    keyboard["inline_keyboard"].insert(0, [{
+        "text": "📋 Copy Password",
+        "copy_text": {"text": data["password"]}
+    }])
     return keyboard
 
 def show_record_review_two_messages(chat_id, data, user_id):
