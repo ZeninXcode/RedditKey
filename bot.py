@@ -32,7 +32,7 @@ _original = importlib.import_module("redditkey_original")
 def review_message_text_with_spoiler(data):
     return (
         "<b>👻 GHOST KEY — REVIEW RECORD</b>\n\n"
-        "🔐 <b>Password (tap to reveal)</b>\n"
+        "🔐 <b>Password:</b>\n"
         f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>\n\n"
         "📧 <b>Email:</b>\n"
         f"<code>{_original.html.escape(data['email'])}</code>\n\n"
@@ -60,10 +60,15 @@ def review_keyboard_without_show_hide(data, user_id):
     return keyboard
 
 def show_record_review_two_messages(chat_id, data, user_id):
+    # For newly generated records, create the real password immediately before
+    # sending both messages. Forwarded records retain their existing password.
+    if data.get("source") != "forwarded":
+        data["password"] = _original.generate_password()
     data["password_visible"] = False
+    password = data["password"]
     _original.send_message(
         chat_id,
-        f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>"
+        f"<tg-spoiler>{_original.html.escape(password)}</tg-spoiler>"
     )
     _original.send_message(
         chat_id,
