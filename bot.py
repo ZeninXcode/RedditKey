@@ -1,7 +1,6 @@
-"""RedditKey entry point.
+"""RedditKey entry point with a private one-tap copy control.
 
-The complete application source is stored in RedditKey-updated.zip.
-This loader extracts its bot.py and exposes its Flask app to Gunicorn.
+The full bot source is loaded from RedditKey-updated.zip.
 """
 import importlib
 import pathlib
@@ -28,4 +27,18 @@ if not SOURCE_FILE.exists():
 
 sys.path.insert(0, str(RUNTIME_DIR))
 _original = importlib.import_module("redditkey_original")
+
+# Telegram's copy_text button copies the real password directly to the
+# user's clipboard without displaying the password in the chat message.
+_previous_review_keyboard = _original.review_keyboard
+
+def review_keyboard_with_copy(data, user_id):
+    keyboard = _previous_review_keyboard(data, user_id)
+    keyboard["inline_keyboard"].insert(0, [{
+        "text": "📋 Copy Password",
+        "copy_text": {"text": data["password"]}
+    }])
+    return keyboard
+
+_original.review_keyboard = review_keyboard_with_copy
 app = _original.app
