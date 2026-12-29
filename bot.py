@@ -1,7 +1,4 @@
-"""RedditKey entry point with a private one-tap copy control.
-
-The full bot source is loaded from RedditKey-updated.zip.
-"""
+"""RedditKey entry point with a two-message password review flow."""
 import importlib
 import pathlib
 import sys
@@ -12,53 +9,63 @@ ROOT = pathlib.Path(__file__).resolve().parent
 ARCHIVE_URL = "https://raw.githubusercontent.com/ZeninXcode/RedditKey/main/RedditKey-updated.zip"
 RUNTIME_DIR = ROOT / "_redditkey_runtime"
 SOURCE_FILE = RUNTIME_DIR / "redditkey_original.py"
-
 RUNTIME_DIR.mkdir(exist_ok=True)
-if not SOURCE_FILE.exists():
-    archive_path = RUNTIME_DIR / "source.zip"
-    with urllib.request.urlopen(ARCHIVE_URL, timeout=45) as response:
-        archive_path.write_bytes(response.read())
 
-    with zipfile.ZipFile(archive_path) as archive:
-        member = "GhostKey-main/bot.py"
-        if member not in archive.namelist():
-            raise RuntimeError("bot.py was not found inside RedditKey-updated.zip")
-        SOURCE_FILE.write_bytes(archive.read(member))
+# Always refresh the bundled bot source on each startup so deployments use
+# the current repository ZIP rather than a stale extracted copy.
+archive_path = RUNTIME_DIR / "source.zip"
+with urllib.request.urlopen(ARCHIVE_URL, timeout=45) as response:
+    archive_path.write_bytes(response.read())
+
+with zipfile.ZipFile(archive_path) as archive:
+    member = "GhostKey-main/bot.py"
+    if member not in archive.namelist():
+        raise RuntimeError("bot.py was not found inside RedditKey-updated.zip")
+    SOURCE_FILE.write_bytes(archive.read(member))
 
 sys.path.insert(0, str(RUNTIME_DIR))
 _original = importlib.import_module("redditkey_original")
 
-# Keep the password in the message, but protect it with Telegram's spoiler.
-# The Copy Password button copies it directly without revealing it in chat.
-_previous_review_text = _original.review_message_text
-_previous_review_keyboard = _original.review_keyboard
-
+# Message 1: password only, hidden by Telegram spoiler. Long-pressing the
+# message lets the user copy its text without revealing the spoiler.
+# Message 2: full review card, with the password hidden again.
 def review_message_text_with_spoiler(data):
-    password = data["password"]
     return (
-        "<b>👻 GHOST KEY — REVIEW RECORD</b>\n\n"
-        "🔐 <b>Password (tap to reveal)</b>\n"
-        f"<tg-spoiler>{_original.html.escape(password)}</tg-spoiler>\n\n"
-        "📧 <b>Email:</b>\n"
-        f"<code>{_original.html.escape(data['email'])}</code>\n\n"
-        "📝 <b>User Code:</b>\n"
-        f"<code>{_original.html.escape(data['user_code'])}</code>\n\n"
+        "<b>👻 GHOST KEY — REVIEW RECORD</b>\\n\\n"
+        "🔐 <b>Password (tap to reveal)</b>\\n"
+        f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>\\n\\n"
+        "📧 <b>Email:</b>\\n"
+        f"<code>{_original.html.escape(data['email'])}</code>\\n\\n"
+        "📝 <b>User Code:</b>\\n"
+        f"<code>{_original.html.escape(data['user_code'])}</code>\\n\\n"
         "Tap Save to Airtable to store this record."
     )
 
-def review_keyboard_with_copy(data, user_id):
-    keyboard = _previous_review_keyboard(data, user_id)
-    rows = [
-        row for row in keyboard["inline_keyboard"]
-        if not any(button.get("callback_data") in ("show_password", "hide_password") for button in row)
+def review_keyboard_without_show_hide(data, user_id):
+    keyboard = _original.review_keyboard(data, user_id)
+    keyboard["inline_keyboard"] = [
+        row for row in keyboard.get("inline_keyboard", [])
+        if not any(
+            button.get("callback_data") in ("show_password", "hide_password")
+            for button in row
+        )
     ]
-    rows.insert(0, [{
-        "text": "📋 Copy Password",
-        "copy_text": {"text": data["password"]}
-    }])
-    keyboard["inline_keyboard"] = rows
     return keyboard
 
+def show_record_review_two_messages(chat_id, data, user_id):
+    data["password_visible"] = False
+    _original.send_message(
+        chat_id,
+        "🔐 <b>Password</b>\\n"
+        f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>"
+    )
+    _original.send_message(
+        chat_id,
+        review_message_text_with_spoiler(data),
+        review_keyboard_without_show_hide(data, user_id)
+    )
+
 _original.review_message_text = review_message_text_with_spoiler
-_original.review_keyboard = review_keyboard_with_copy
+_original.review_keyboard = review_keyboard_without_show_hide
+_original.show_record_review = show_record_review_two_messages
 app = _original.app
