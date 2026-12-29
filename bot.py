@@ -36,13 +36,13 @@ _previous_review_keyboard = _original.review_keyboard
 def review_message_text_with_spoiler(data):
     password = data["password"]
     return (
-        "<b>👻 GHOST KEY — REVIEW RECORD</b>\\n\\n"
-        "🔐 <b>Password (tap to reveal)</b>\\n"
-        f"<tg-spoiler><code>{_original.html.escape(password)}</code></tg-spoiler>\\n\\n"
-        "📧 <b>Email:</b>\\n"
-        f"<code>{_original.html.escape(data['email'])}</code>\\n\\n"
-        "📝 <b>User Code:</b>\\n"
-        f"<code>{_original.html.escape(data['user_code'])}</code>\\n\\n"
+        "<b>👻 GHOST KEY — REVIEW RECORD</b>\n\n"
+        "🔐 <b>Password (tap to reveal)</b>\n"
+        f"<tg-spoiler>{_original.html.escape(password)}</tg-spoiler>\n\n"
+        "📧 <b>Email:</b>\n"
+        f"<code>{_original.html.escape(data['email'])}</code>\n\n"
+        "📝 <b>User Code:</b>\n"
+        f"<code>{_original.html.escape(data['user_code'])}</code>\n\n"
         "Tap Save to Airtable to store this record."
     )
 
