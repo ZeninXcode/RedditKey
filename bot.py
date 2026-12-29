@@ -26,6 +26,17 @@ with zipfile.ZipFile(archive_path) as archive:
 sys.path.insert(0, str(RUNTIME_DIR))
 _original = importlib.import_module("redditkey_original")
 
+# Normalize the bot's legacy field spelling to the exact Airtable column name.
+_previous_airtable_create_record = _original.airtable_create_record
+
+def airtable_create_record_with_exact_field_names(fields):
+    fields = dict(fields)
+    if "User code" in fields:
+        fields["User Code"] = fields.pop("User code")
+    return _previous_airtable_create_record(fields)
+
+_original.airtable_create_record = airtable_create_record_with_exact_field_names
+
 # Message 1: password only, hidden by Telegram spoiler. Long-pressing the
 # message lets the user copy its text without revealing the spoiler.
 # Message 2: full review card, with the password hidden again.
