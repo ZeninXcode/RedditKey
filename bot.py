@@ -31,13 +31,13 @@ _original = importlib.import_module("redditkey_original")
 # Message 2: full review card, with the password hidden again.
 def review_message_text_with_spoiler(data):
     return (
-        "<b>👻 GHOST KEY — REVIEW RECORD</b>\\n\\n"
-        "🔐 <b>Password (tap to reveal)</b>\\n"
-        f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>\\n\\n"
-        "📧 <b>Email:</b>\\n"
-        f"<code>{_original.html.escape(data['email'])}</code>\\n\\n"
-        "📝 <b>User Code:</b>\\n"
-        f"<code>{_original.html.escape(data['user_code'])}</code>\\n\\n"
+        "<b>👻 GHOST KEY — REVIEW RECORD</b>\n\n"
+        "🔐 <b>Password (tap to reveal)</b>\n"
+        f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>\n\n"
+        "📧 <b>Email:</b>\n"
+        f"<code>{_original.html.escape(data['email'])}</code>\n\n"
+        "📝 <b>User Code:</b>\n"
+        f"<code>{_original.html.escape(data['user_code'])}</code>\n\n"
         "Tap Save to Airtable to store this record."
     )
 
@@ -56,7 +56,7 @@ def show_record_review_two_messages(chat_id, data, user_id):
     data["password_visible"] = False
     _original.send_message(
         chat_id,
-        "🔐 <b>Password</b>\\n"
+        "🔐 <b>Password</b>\n"
         f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>"
     )
     _original.send_message(
