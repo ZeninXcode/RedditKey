@@ -1,0 +1,13 @@
+__pycache__/
+*.py[codz]
+*$py.class
+.env
+.envrc
+.venv/
+venv/
+ENV/
+*.log
+.pytest_cache/
+.coverage
+.ruff_cache/
+.mypy_cache/
