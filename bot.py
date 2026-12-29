@@ -41,8 +41,10 @@ def review_message_text_with_spoiler(data):
         "Tap Save to Airtable to store this record."
     )
 
+_previous_review_keyboard = _original.review_keyboard
+
 def review_keyboard_without_show_hide(data, user_id):
-    keyboard = _original.review_keyboard(data, user_id)
+    keyboard = _previous_review_keyboard(data, user_id)
     keyboard["inline_keyboard"] = [
         row for row in keyboard.get("inline_keyboard", [])
         if not any(
@@ -56,7 +58,6 @@ def show_record_review_two_messages(chat_id, data, user_id):
     data["password_visible"] = False
     _original.send_message(
         chat_id,
-        "🔐 <b>Password</b>\n"
         f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>"
     )
     _original.send_message(
