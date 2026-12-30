@@ -136,7 +136,7 @@ def airtable_create_record_with_exact_field_names(fields):
             fields["Batch"] = json.dumps(batch, ensure_ascii=False)
         else:
             fields["Batch"] = str(batch)
-    # Reject duplicate email addresses already stored in this Liza Airtable table.
+    # Reject duplicate email addresses already stored in this user's Airtable table.
     email = str(fields.get("Email") or fields.get("email") or "").strip().casefold()
     if email:
         if _email_exists_in_airtable(email):
