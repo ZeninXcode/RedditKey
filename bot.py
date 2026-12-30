@@ -262,6 +262,13 @@ def reject_duplicate_email_before_collection():
         return _flask_jsonify({"ok": True}), 200
     return None
 
+# Run this access gate before any authorization hook registered by the
+# bundled upstream bot. Otherwise its legacy allow-list rejects admins first.
+_before_request_hooks = _original.app.before_request_funcs.setdefault(None, [])
+if reject_duplicate_email_before_collection in _before_request_hooks:
+    _before_request_hooks.remove(reject_duplicate_email_before_collection)
+_before_request_hooks.insert(0, reject_duplicate_email_before_collection)
+
 # Message 1: password only, hidden by Telegram spoiler. Long-pressing the
 # message lets the user copy its text without revealing the spoiler.
 # Message 2: full review card, with the password hidden again.
