@@ -29,6 +29,24 @@ _original = importlib.import_module("redditkey_original")
 # Normalize the bot's legacy field spelling to the exact Airtable column name.
 _previous_airtable_create_record = _original.airtable_create_record
 
+def _email_exists_in_airtable(email):
+    import os, json, urllib.parse, urllib.request
+    token = os.environ.get("AIRTABLE_TOKEN")
+    base_id = os.environ.get("AIRTABLE_BASE_ID")
+    table_id = os.environ.get("AIRTABLE_TABLE_ID")
+    if not (token and base_id and table_id):
+        raise RuntimeError("Duplicate-email check cannot run: Airtable credentials or table settings are missing.")
+    formula = "LOWER(TRIM({Email})) = " + json.dumps(str(email).strip().casefold())
+    params = urllib.parse.urlencode({"filterByFormula": formula, "maxRecords": "1", "fields[]": "Email"})
+    url = f"https://api.airtable.com/v0/{base_id}/{urllib.parse.quote(table_id, safe='')}?{params}"
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError(f"Could not verify duplicate email with Airtable: {exc}") from exc
+    return bool(result.get("records"))
+
 def airtable_create_record_with_exact_field_names(fields):
     fields = dict(fields)
     if "User code" in fields:
@@ -45,25 +63,7 @@ def airtable_create_record_with_exact_field_names(fields):
     # Reject duplicate email addresses already stored in this Liza Airtable table.
     email = str(fields.get("Email") or fields.get("email") or "").strip().casefold()
     if email:
-        import os
-        import json
-        import urllib.parse
-        import urllib.request
-        token = os.environ.get("AIRTABLE_TOKEN")
-        base_id = os.environ.get("AIRTABLE_BASE_ID")
-        table_id = os.environ.get("AIRTABLE_TABLE_ID")
-        if not (token and base_id and table_id):
-            raise RuntimeError("Duplicate-email check cannot run: Airtable credentials or table settings are missing.")
-        formula = "LOWER(TRIM({Email})) = " + json.dumps(email)
-        params = urllib.parse.urlencode({"filterByFormula": formula, "maxRecords": "1", "fields[]": "Email"})
-        url = f"https://api.airtable.com/v0/{base_id}/{urllib.parse.quote(table_id, safe='')}?{params}"
-        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                result = json.loads(response.read().decode("utf-8"))
-        except Exception as exc:
-            raise RuntimeError(f"Could not verify duplicate email with Airtable: {exc}") from exc
-        if result.get("records"):
+        if _email_exists_in_airtable(email):
             global _duplicate_email_error_pending
             _duplicate_email_error_pending = True
             raise ValueError("DUPLICATE_EMAIL: This email already exists in Airtable. No record was saved.")
@@ -105,6 +105,36 @@ def send_message_with_duplicate_email_error(*args, **kwargs):
     return _previous_send_message(*args, **kwargs)
 
 _original.send_message = send_message_with_duplicate_email_error
+
+# Check standalone email submissions at webhook entry, before the original
+# conversation handler can ask for a password or collect more information.
+from flask import request as _flask_request, jsonify as _flask_jsonify
+import re as _re
+
+@_original.app.before_request
+def reject_duplicate_email_before_collection():
+    if _flask_request.path != "/webhook" or _flask_request.method != "POST":
+        return None
+    update = _flask_request.get_json(silent=True) or {}
+    message = update.get("message") or update.get("edited_message") or {}
+    submitted = str(message.get("text") or "").strip()
+    chat_id = (message.get("chat") or {}).get("id")
+    if not chat_id or not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", submitted):
+        return None
+    try:
+        duplicate = _email_exists_in_airtable(submitted)
+    except Exception:
+        _original.logger.exception("Could not check email at submission time.")
+        _original.send_message(chat_id, "❌ Could not verify this email with Airtable. Please try again.")
+        return _flask_jsonify({"ok": True}), 200
+    if duplicate:
+        _original.send_message(
+            chat_id,
+            "⚠️ <b>Email already exists!</b>\n\n"
+            "This email is already saved in Airtable. Please submit a different email address."
+        )
+        return _flask_jsonify({"ok": True}), 200
+    return None
 
 # Message 1: password only, hidden by Telegram spoiler. Long-pressing the
 # message lets the user copy its text without revealing the spoiler.
