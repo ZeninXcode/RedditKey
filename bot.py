@@ -31,6 +31,7 @@ _previous_airtable_create_record = _original.airtable_create_record
 
 
 # Per-Telegram-user Airtable tables, keyed by immutable numeric Telegram ID.
+import os
 import threading as _threading
 _airtable_table_lock = _threading.RLock()
 _user_table_cache = {}
@@ -218,7 +219,7 @@ def reject_duplicate_email_before_collection():
         g.airtable_table_id = _get_or_create_user_table(sender)
     except Exception:
         _original.logger.exception("Could not prepare the user's Airtable table.")
-        if chat_id := (message.get("chat") or {}).get("id"):
+        if chat_id := ((message.get("chat") or {}).get("id") or (callback_query.get("message") or {}).get("chat", {}).get("id")):
             _original.send_message(chat_id, "❌ Could not prepare your private Airtable table. The bot owner must check Airtable token permissions (schema.bases:read and schema.bases:write) and the base table limit.")
         return _flask_jsonify({"ok": True}), 200
     submitted = str(message.get("text") or "").strip()
