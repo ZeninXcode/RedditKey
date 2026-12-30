@@ -42,6 +42,11 @@ def airtable_create_record_with_exact_field_names(fields):
             fields["Batch"] = json.dumps(batch, ensure_ascii=False)
         else:
             fields["Batch"] = str(batch)
+    # Always populate Airtable's Created At dateTime column at save time.
+    if not fields.get("Created At"):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        fields["Created At"] = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat()
     return _previous_airtable_create_record(fields)
 
 _original.airtable_create_record = airtable_create_record_with_exact_field_names
