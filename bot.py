@@ -33,6 +33,15 @@ def airtable_create_record_with_exact_field_names(fields):
     fields = dict(fields)
     if "User code" in fields:
         fields["User Code"] = fields.pop("User code")
+    # Airtable singleLineText fields accept strings only. The upstream bot
+    # may provide Batch as a list/dict/number, so normalize it safely.
+    if "Batch" in fields and fields["Batch"] is not None:
+        batch = fields["Batch"]
+        if isinstance(batch, (list, dict)):
+            import json
+            fields["Batch"] = json.dumps(batch, ensure_ascii=False)
+        else:
+            fields["Batch"] = str(batch)
     return _previous_airtable_create_record(fields)
 
 _original.airtable_create_record = airtable_create_record_with_exact_field_names
