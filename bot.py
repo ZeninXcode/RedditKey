@@ -94,7 +94,8 @@ def _email_exists_in_airtable(email):
             table_id = getattr(g, "airtable_table_id", None)
     except Exception:
         pass
-    table_id = table_id or os.environ.get("AIRTABLE_TABLE_ID")
+    # Never fall back to the shared/default table: every authorized Telegram
+    # account must be checked only against its own isolated Airtable table.
     if not (token and base_id and table_id):
         raise RuntimeError("Duplicate-email check cannot run: Airtable credentials or table settings are missing.")
     formula = "LOWER(TRIM({Email})) = " + json.dumps(str(email).strip().casefold())
@@ -213,9 +214,29 @@ def reject_duplicate_email_before_collection():
     message = update.get("message") or update.get("edited_message") or {}
     callback_query = update.get("callback_query") or {}
     sender = message.get("from") or callback_query.get("from") or {}
+    chat_id = (message.get("chat") or {}).get("id") or (callback_query.get("message") or {}).get("chat", {}).get("id")
+    # Access is restricted to OWNER_ID and ADMIN_ID only. ADMIN_ID accepts
+    # one numeric Telegram ID or a comma-separated list of IDs.
+    owner_id = str(os.environ.get("OWNER_ID") or "").strip()
+    admin_ids = {
+        item.strip() for item in str(os.environ.get("ADMIN_ID") or "").split(",")
+        if item.strip()
+    }
+    sender_id = str(sender.get("id") or "").strip()
+    if not sender_id or not (sender_id == owner_id or sender_id in admin_ids):
+        if chat_id:
+            _original.send_message(
+                chat_id,
+                "⛔ <b>Access Denied</b>\n\n"
+                "You are not authorized to use Reddit VA Management Bot. "
+                "Contact the bot owner for access."
+            )
+        return _flask_jsonify({"ok": True}), 200
     try:
         from flask import g
         g.telegram_submitter = sender
+        # Each authorized Telegram ID gets its own Airtable table, including
+        # the owner and every admin; never share one user's table with another.
         g.airtable_table_id = _get_or_create_user_table(sender)
     except Exception:
         _original.logger.exception("Could not prepare the user's Airtable table.")
@@ -246,7 +267,7 @@ def reject_duplicate_email_before_collection():
 # Message 2: full review card, with the password hidden again.
 def review_message_text_with_spoiler(data):
     return (
-        "<b>👻 GHOST KEY — REVIEW RECORD</b>\n\n"
+        "<b>📋 REDDIT VA MANAGEMENT BOT — REVIEW RECORD</b>\n\n"
         "🔐 <b>Password:</b>\n"
         f"<tg-spoiler>{_original.html.escape(data['password'])}</tg-spoiler>\n\n"
         "📧 <b>Email:</b>\n"
