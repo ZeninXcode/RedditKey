@@ -26,6 +26,10 @@ with zipfile.ZipFile(archive_path) as archive:
 sys.path.insert(0, str(RUNTIME_DIR))
 _original = importlib.import_module("redditkey_original")
 
+# The bundled source expects ADMIN_IDS, while Render is intentionally configured
+# with the single canonical variable ADMIN_ID. Bridge it before any update is handled.
+_original.ADMIN_IDS = str(os.environ.get("ADMIN_ID") or "").strip()
+
 # Normalize the bot's legacy field spelling to the exact Airtable column name.
 _previous_airtable_create_record = _original.airtable_create_record
 
@@ -177,6 +181,13 @@ _original.airtable_create_record = airtable_create_record_with_exact_field_names
 _duplicate_email_error_pending = False
 _previous_send_message = _original.send_message
 
+def _reddit_va_brand(text):
+    if isinstance(text, str):
+        return (text.replace("Ghost Key", "Reddit VA Management Bot")
+                    .replace("GHOST KEY", "REDDIT VA MANAGEMENT BOT")
+                    .replace("GhostKey", "Reddit_VA_Management_Bot"))
+    return text
+
 def send_message_with_duplicate_email_error(*args, **kwargs):
     global _duplicate_email_error_pending
     if _duplicate_email_error_pending:
@@ -197,6 +208,13 @@ def send_message_with_duplicate_email_error(*args, **kwargs):
                 "Please use a different email address."
             )
             _duplicate_email_error_pending = False
+    updated_args = list(args)
+    if len(updated_args) > 1:
+        updated_args[1] = _reddit_va_brand(updated_args[1])
+        args = tuple(updated_args)
+    if isinstance(kwargs.get("text"), str):
+        kwargs = dict(kwargs)
+        kwargs["text"] = _reddit_va_brand(kwargs["text"])
     return _previous_send_message(*args, **kwargs)
 
 _original.send_message = send_message_with_duplicate_email_error
