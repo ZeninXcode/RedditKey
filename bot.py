@@ -29,11 +29,71 @@ _original = importlib.import_module("redditkey_original")
 # Normalize the bot's legacy field spelling to the exact Airtable column name.
 _previous_airtable_create_record = _original.airtable_create_record
 
+
+# Per-Telegram-user Airtable tables, keyed by immutable numeric Telegram ID.
+import threading as _threading
+_airtable_table_lock = _threading.RLock()
+_user_table_cache = {}
+
+def _get_or_create_user_table(user):
+    import urllib.request, json
+    uid = str(user.get("id") or "").strip()
+    if not uid:
+        raise RuntimeError("Telegram user ID is missing.")
+    with _airtable_table_lock:
+        if uid in _user_table_cache:
+            return _user_table_cache[uid]
+        base_id = os.environ.get("AIRTABLE_BASE_ID")
+        token = os.environ.get("AIRTABLE_TOKEN")
+        if not base_id or not token:
+            raise RuntimeError("Airtable credentials are missing.")
+        url = f"https://api.airtable.com/v0/meta/bases/{base_id}/tables"
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=25) as response:
+                tables = json.loads(response.read().decode("utf-8")).get("tables", [])
+        except Exception as exc:
+            raise RuntimeError(f"Cannot list Airtable tables; token needs schema.bases:read: {exc}") from exc
+        table_name = f"Telegram User {uid}"
+        for table in tables:
+            if table.get("name") == table_name:
+                _user_table_cache[uid] = table["id"]
+                return table["id"]
+        payload = {"name": table_name, "fields": [
+            {"name": "Name", "type": "singleLineText"},
+            {"name": "Email", "type": "email"},
+            {"name": "Password", "type": "singleLineText"},
+            {"name": "User Code", "type": "singleLineText"},
+            {"name": "Created At", "type": "dateTime", "options": {
+                "dateFormat": {"name": "iso"}, "timeFormat": {"name": "24hour"}, "timeZone": "Asia/Kolkata"}},
+            {"name": "Record ID", "type": "singleLineText"},
+            {"name": "Batch", "type": "singleLineText"},
+            {"name": "Telegram Name", "type": "singleLineText"},
+            {"name": "Telegram Username", "type": "singleLineText"},
+            {"name": "Telegram User ID", "type": "singleLineText"}
+        ]}
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=25) as response:
+                created = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            raise RuntimeError(f"Cannot create Airtable table; token needs schema.bases:write and base must have capacity: {exc}") from exc
+        _user_table_cache[uid] = created["id"]
+        return created["id"]
+
 def _email_exists_in_airtable(email):
     import os, json, urllib.parse, urllib.request
     token = os.environ.get("AIRTABLE_TOKEN")
     base_id = os.environ.get("AIRTABLE_BASE_ID")
-    table_id = os.environ.get("AIRTABLE_TABLE_ID")
+    table_id = None
+    try:
+        from flask import g, has_request_context
+        if has_request_context():
+            table_id = getattr(g, "airtable_table_id", None)
+    except Exception:
+        pass
+    table_id = table_id or os.environ.get("AIRTABLE_TABLE_ID")
     if not (token and base_id and table_id):
         raise RuntimeError("Duplicate-email check cannot run: Airtable credentials or table settings are missing.")
     formula = "LOWER(TRIM({Email})) = " + json.dumps(str(email).strip().casefold())
@@ -87,7 +147,25 @@ def airtable_create_record_with_exact_field_names(fields):
         from datetime import datetime
         from zoneinfo import ZoneInfo
         fields["Created At"] = datetime.now(ZoneInfo("Asia/Kolkata")).isoformat()
-    return _previous_airtable_create_record(fields)
+    # The original writer reads AIRTABLE_TABLE_ID from the environment.
+    # Serialize the write so concurrent Telegram users cannot cross tables.
+    with _airtable_table_lock:
+        previous_table_id = os.environ.get("AIRTABLE_TABLE_ID")
+        try:
+            from flask import g, has_request_context
+            selected_table_id = getattr(g, "airtable_table_id", None) if has_request_context() else None
+        except Exception:
+            selected_table_id = None
+        if not selected_table_id:
+            raise RuntimeError("No Airtable table assigned to this Telegram user.")
+        os.environ["AIRTABLE_TABLE_ID"] = selected_table_id
+        try:
+            return _previous_airtable_create_record(fields)
+        finally:
+            if previous_table_id is None:
+                os.environ.pop("AIRTABLE_TABLE_ID", None)
+            else:
+                os.environ["AIRTABLE_TABLE_ID"] = previous_table_id
 
 _original.airtable_create_record = airtable_create_record_with_exact_field_names
 
@@ -137,8 +215,12 @@ def reject_duplicate_email_before_collection():
     try:
         from flask import g
         g.telegram_submitter = sender
+        g.airtable_table_id = _get_or_create_user_table(sender)
     except Exception:
-        pass
+        _original.logger.exception("Could not prepare the user's Airtable table.")
+        if chat_id := (message.get("chat") or {}).get("id"):
+            _original.send_message(chat_id, "❌ Could not prepare your private Airtable table. The bot owner must check Airtable token permissions (schema.bases:read and schema.bases:write) and the base table limit.")
+        return _flask_jsonify({"ok": True}), 200
     submitted = str(message.get("text") or "").strip()
     chat_id = (message.get("chat") or {}).get("id")
     if not chat_id or not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", submitted):
