@@ -64,6 +64,8 @@ def airtable_create_record_with_exact_field_names(fields):
         except Exception as exc:
             raise RuntimeError(f"Could not verify duplicate email with Airtable: {exc}") from exc
         if result.get("records"):
+            global _duplicate_email_error_pending
+            _duplicate_email_error_pending = True
             raise ValueError("DUPLICATE_EMAIL: This email already exists in Airtable. No record was saved.")
     # Always populate Airtable's Created At dateTime column at save time.
     if not fields.get("Created At"):
@@ -73,6 +75,36 @@ def airtable_create_record_with_exact_field_names(fields):
     return _previous_airtable_create_record(fields)
 
 _original.airtable_create_record = airtable_create_record_with_exact_field_names
+
+# Translate the duplicate-email rejection into a clear Telegram message.
+# The upstream save_record handler catches the exception and sends a generic
+# Airtable failure message; intercept that specific message only.
+_duplicate_email_error_pending = False
+_previous_send_message = _original.send_message
+
+def send_message_with_duplicate_email_error(*args, **kwargs):
+    global _duplicate_email_error_pending
+    if _duplicate_email_error_pending:
+        updated_args = list(args)
+        if len(updated_args) > 1 and isinstance(updated_args[1], str) and "Could not save to Airtable" in updated_args[1]:
+            updated_args[1] = (
+                "⚠️ <b>Email already exists!</b>\n\n"
+                "This email is already saved in Airtable. No duplicate record was created.\n"
+                "Please use a different email address."
+            )
+            _duplicate_email_error_pending = False
+            args = tuple(updated_args)
+        elif isinstance(kwargs.get("text"), str) and "Could not save to Airtable" in kwargs["text"]:
+            kwargs = dict(kwargs)
+            kwargs["text"] = (
+                "⚠️ <b>Email already exists!</b>\n\n"
+                "This email is already saved in Airtable. No duplicate record was created.\n"
+                "Please use a different email address."
+            )
+            _duplicate_email_error_pending = False
+    return _previous_send_message(*args, **kwargs)
+
+_original.send_message = send_message_with_duplicate_email_error
 
 # Message 1: password only, hidden by Telegram spoiler. Long-pressing the
 # message lets the user copy its text without revealing the spoiler.
