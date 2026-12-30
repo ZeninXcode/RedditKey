@@ -49,6 +49,21 @@ def _email_exists_in_airtable(email):
 
 def airtable_create_record_with_exact_field_names(fields):
     fields = dict(fields)
+    # Attach the Telegram identity of the person who submitted/saved this record.
+    try:
+        from flask import g, has_request_context
+        if has_request_context():
+            telegram_user = getattr(g, "telegram_submitter", None) or {}
+            first_name = str(telegram_user.get("first_name") or "").strip()
+            last_name = str(telegram_user.get("last_name") or "").strip()
+            display_name = " ".join(part for part in (first_name, last_name) if part).strip()
+            username = str(telegram_user.get("username") or "").strip()
+            user_id = telegram_user.get("id")
+            fields["Telegram Name"] = display_name or (f"@{username}" if username else "Telegram user")
+            fields["Telegram Username"] = f"@{username}" if username else ""
+            fields["Telegram User ID"] = str(user_id) if user_id is not None else ""
+    except Exception:
+        _original.logger.exception("Could not attach Telegram submitter details to Airtable record.")
     if "User code" in fields:
         fields["User Code"] = fields.pop("User code")
     # Airtable singleLineText fields accept strings only. The upstream bot
@@ -117,6 +132,13 @@ def reject_duplicate_email_before_collection():
         return None
     update = _flask_request.get_json(silent=True) or {}
     message = update.get("message") or update.get("edited_message") or {}
+    callback_query = update.get("callback_query") or {}
+    sender = message.get("from") or callback_query.get("from") or {}
+    try:
+        from flask import g
+        g.telegram_submitter = sender
+    except Exception:
+        pass
     submitted = str(message.get("text") or "").strip()
     chat_id = (message.get("chat") or {}).get("id")
     if not chat_id or not _re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", submitted):
