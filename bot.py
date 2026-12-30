@@ -42,6 +42,29 @@ def airtable_create_record_with_exact_field_names(fields):
             fields["Batch"] = json.dumps(batch, ensure_ascii=False)
         else:
             fields["Batch"] = str(batch)
+    # Reject duplicate email addresses already stored in this Liza Airtable table.
+    email = str(fields.get("Email") or fields.get("email") or "").strip().casefold()
+    if email:
+        import os
+        import json
+        import urllib.parse
+        import urllib.request
+        token = os.environ.get("AIRTABLE_TOKEN")
+        base_id = os.environ.get("AIRTABLE_BASE_ID")
+        table_id = os.environ.get("AIRTABLE_TABLE_ID")
+        if not (token and base_id and table_id):
+            raise RuntimeError("Duplicate-email check cannot run: Airtable credentials or table settings are missing.")
+        formula = "LOWER(TRIM({Email})) = " + json.dumps(email)
+        params = urllib.parse.urlencode({"filterByFormula": formula, "maxRecords": "1", "fields[]": "Email"})
+        url = f"https://api.airtable.com/v0/{base_id}/{urllib.parse.quote(table_id, safe='')}?{params}"
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            raise RuntimeError(f"Could not verify duplicate email with Airtable: {exc}") from exc
+        if result.get("records"):
+            raise ValueError("DUPLICATE_EMAIL: This email already exists in Airtable. No record was saved.")
     # Always populate Airtable's Created At dateTime column at save time.
     if not fields.get("Created At"):
         from datetime import datetime
