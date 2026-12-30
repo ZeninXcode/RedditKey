@@ -1,5 +1,6 @@
 """RedditKey entry point with a two-message password review flow."""
 import importlib
+import os
 import pathlib
 import sys
 import urllib.request
@@ -23,12 +24,12 @@ with zipfile.ZipFile(archive_path) as archive:
         raise RuntimeError("bot.py was not found inside RedditKey-updated.zip")
     SOURCE_FILE.write_bytes(archive.read(member))
 
+# The bundled source reads ADMIN_IDS at import time. Render uses ADMIN_ID as the
+# canonical setting, so bridge it before importing the legacy module.
+os.environ["ADMIN_IDS"] = str(os.environ.get("ADMIN_ID") or "").strip()
+
 sys.path.insert(0, str(RUNTIME_DIR))
 _original = importlib.import_module("redditkey_original")
-
-# The bundled source expects ADMIN_IDS, while Render is intentionally configured
-# with the single canonical variable ADMIN_ID. Bridge it before any update is handled.
-_original.ADMIN_IDS = str(os.environ.get("ADMIN_ID") or "").strip()
 
 # Normalize the bot's legacy field spelling to the exact Airtable column name.
 _previous_airtable_create_record = _original.airtable_create_record
@@ -218,6 +219,12 @@ def send_message_with_duplicate_email_error(*args, **kwargs):
     return _previous_send_message(*args, **kwargs)
 
 _original.send_message = send_message_with_duplicate_email_error
+
+# Apply the product name consistently to all Telegram output, including file captions.
+_previous_send_document = _original.send_document
+def send_document_with_reddit_va_brand(chat_id, filename, content, caption):
+    return _previous_send_document(chat_id, filename, content, _reddit_va_brand(caption))
+_original.send_document = send_document_with_reddit_va_brand
 
 # Check standalone email submissions at webhook entry, before the original
 # conversation handler can ask for a password or collect more information.
